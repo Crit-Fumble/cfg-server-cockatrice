@@ -1,0 +1,89 @@
+name: Build + publish image
+
+# Builds cfg-server-cockatrice and publishes to ghcr.io.
+#   - main branch push → :main + :main-<short-sha>   ⚠️ NOT :latest
+#   - tagged release (v*) → :<tag> + :latest
+#
+# ⚠️ `:latest` MOVES ONLY ON A `v*` TAG. It is what core-server's kind-image.ts
+# pulls for a server with no pinned release, so tracking `main` would ship a
+# promotion straight to users with no release decision in between. Cutting a
+# tag is that decision. `:main-<sha>` stays as the inspection and rollback handle.
+#
+# linux/amd64 only: the platform runs every kind as amd64. Upstream's base image
+# is multi-arch, so a local `docker build` on arm64 builds natively.
+
+on:
+  push:
+    branches: [main, next]
+    tags: ['v*']
+  # Without this, a PR into next reports zero checks and merges unbuilt.
+  pull_request:
+    branches: [main, next]
+  # No version input: the Dockerfile's FROM digest and its SERVATRICE_* ARGs are
+  # the only home for the upstream pin, and they move together.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build
+        run: docker build -t cfg-server-cockatrice:test .
+
+      - name: Seats, sign-ins, reboot, clean stop
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: IMAGE_PREBUILT=1 test/boot.sh
+
+  build:
+    needs: boot
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=moby/buildkit:v0.34.1-ubuntu@sha256:4f105b796772937ff4e2ce05c528342676086cd21a706d81f2ba681c127994b9
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/cfg-server-cockatrice
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=main-,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build + push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

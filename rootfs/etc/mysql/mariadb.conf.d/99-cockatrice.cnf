@@ -1,0 +1,36 @@
+# MariaDB for one Servatrice: a handful of accounts, their decks and replays.
+# MariaDB's defaults assume a dedicated database host; these keep it to tens of MB.
+
+[mysqld]
+# Socket only. Nothing outside this container talks to this database.
+skip-networking
+socket = /tmp/cockatrice/mysqld/mysqld.sock
+pid-file = /tmp/cockatrice/mysqld/mysqld.pid
+
+innodb_buffer_pool_size = 32M
+innodb_log_file_size = 32M
+max_allowed_packet = 16M
+performance_schema = OFF
+
+# Servatrice holds one connection per pool plus a few for the healthcheck and
+# this entrypoint.
+max_connections = 20
+thread_cache_size = 4
+table_open_cache = 128
+sort_buffer_size = 256K
+read_buffer_size = 128K
+join_buffer_size = 256K
+tmp_table_size = 16M
+max_heap_table_size = 16M
+key_buffer_size = 8M
+
+skip-name-resolve
+
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+# upstream's schema has `0000-00-00` datetime defaults, which the strict
+# NO_ZERO_DATE mode refuses.
+sql_mode = NO_ENGINE_SUBSTITUTION
+
+[client]
+socket = /tmp/cockatrice/mysqld/mysqld.sock
