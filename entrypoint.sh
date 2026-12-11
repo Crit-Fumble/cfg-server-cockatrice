@@ -284,6 +284,7 @@ write_ini() {
 	roomlist\\1\\name="Tables"
 	roomlist\\1\\description="Start or join a game."
 	roomlist\\1\\permissionlevel=none
+	roomlist\\1\\privilegelevel=none
 	roomlist\\1\\autojoin=true
 	roomlist\\1\\joinmessage=""
 	roomlist\\1\\chathistorysize=100

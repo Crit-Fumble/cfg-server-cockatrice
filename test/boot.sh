@@ -4,6 +4,7 @@
 #   - a malformed seat list ends the container at once with exit 1;
 #   - each seat signs in with its own password, a wrong password is refused, and a
 #     name that is not a seat is refused (no guest logins);
+#   - every seat, whatever its role, enters the room where games are made;
 #   - a reboot with a changed seat list changes a password and deactivates a
 #     dropped seat;
 #   - `docker stop` shuts MariaDB down cleanly and the container exits 0.
