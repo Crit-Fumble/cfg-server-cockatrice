@@ -1,7 +1,7 @@
 # Contributing to cfg-server-cockatrice
 
 This repo is a thin container around Servatrice and its browser client: a `Dockerfile`, an `entrypoint.sh`, a MariaDB
-and an nginx config, two small patches to Webatrice and one boot test. **Docker is the only prerequisite.**
+and an nginx config, small patches to Webatrice and one boot test. **Docker is the only prerequisite.**
 
 ## Build and run locally
 
@@ -21,7 +21,7 @@ digest, `SERVATRICE_TAG`/`SERVATRICE_VERSION`, and `SERVATRICE_COMMIT` (the comm
 migrations are fetched from that commit, and the entrypoint applies them to an existing volume at boot.
 
 Moving Webatrice means changing `WEBATRICE_VERSION`, `WEBATRICE_COMMIT` and `WEBATRICE_PROTOCOL_COMMIT` together: the
-last is the Cockatrice commit Webatrice's `vendor/cockatrice` submodule names at the new commit. Both patches in
+last is the Cockatrice commit Webatrice's `vendor/cockatrice` submodule names at the new commit. Every patch in
 `webatrice/` must still apply (the build stops if one does not), and the build's own checks must pass: no Google font
 request, no other server listed, no analytics id.
 

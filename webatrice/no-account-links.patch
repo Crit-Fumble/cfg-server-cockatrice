@@ -1,0 +1,42 @@
+diff --git a/packages/webatrice/src/features/login/Login.tsx b/packages/webatrice/src/features/login/Login.tsx
+index 2ef070e..e7be32c 100644
+--- a/packages/webatrice/src/features/login/Login.tsx
++++ b/packages/webatrice/src/features/login/Login.tsx
+@@ -1,6 +1,5 @@
+ import { useTranslation } from 'react-i18next';
+ import { Navigate } from 'react-router-dom';
+-import Button from '@mui/material/Button';
+ import Paper from '@mui/material/Paper';
+ import Typography from '@mui/material/Typography';
+ 
+@@ -78,10 +77,7 @@ const Login = () => {
+               )}
+ 
+               <div className="login-footer">
+-                <div className="login-footer__register">
+-                  <span>{t('Login.footer.registerPrompt')}</span>
+-                  <Button color="primary" onClick={openRegistrationDialog}>{t('Login.footer.registerAction')}</Button>
+-                </div>
++                {/* cfg-server-cockatrice: registration is off; a seat comes from Crit-Fumble. */}
+                 <Typography variant="subtitle2">
+                   {t('Login.footer.credit')} - {new Date().getUTCFullYear()}
+                 </Typography>
+diff --git a/packages/webatrice/src/features/login/forms/LoginForm/LoginForm.tsx b/packages/webatrice/src/features/login/forms/LoginForm/LoginForm.tsx
+index a41af9d..a49ba58 100644
+--- a/packages/webatrice/src/features/login/forms/LoginForm/LoginForm.tsx
++++ b/packages/webatrice/src/features/login/forms/LoginForm/LoginForm.tsx
+@@ -136,13 +136,7 @@ const LoginFormBody = ({
+           <span aria-hidden />
+         )}
+ 
+-        <button
+-          type="button"
+-          onClick={onResetPassword}
+-          className="text-sm font-semibold text-accent hover:text-accent-hover transition-colors"
+-        >
+-          {t('LoginForm.label.forgot')}
+-        </button>
++        {/* cfg-server-cockatrice: a seat's password comes from Crit-Fumble, so none is reset here. */}
+       </div>
+ 
+       <div>

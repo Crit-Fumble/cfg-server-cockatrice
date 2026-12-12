@@ -53,12 +53,14 @@ meant to be edited.
 
 ## The browser client
 
-Webatrice is built in the image from the commit the Dockerfile's `WEBATRICE_COMMIT` names, with the two patches in
+Webatrice is built in the image from the commit the Dockerfile's `WEBATRICE_COMMIT` names, with the patches in
 `webatrice/`:
 
 - `own-server.patch` lists only the server serving the page, and keeps plain `ws://` for a local address with a port.
 - `local-fonts.patch` takes the page's fonts from the `@fontsource` packages, served by the image, so the page asks
   Google for nothing.
+- `no-account-links.patch` takes "Create an account" and "Forgot Password" off the login page: registration is off,
+  and each seat's name and password come from whoever runs the server.
 
 Card pictures and card data come from [Scryfall](https://scryfall.com/), the only outside site the page's
 Content-Security-Policy allows (`rootfs/etc/nginx/nginx.conf`). Webatrice's analytics start only with a measurement id
