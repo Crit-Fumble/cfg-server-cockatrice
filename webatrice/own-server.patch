@@ -1,0 +1,51 @@
+diff --git a/packages/sockatrice/src/utils/buildWebSocketUrl.ts b/packages/sockatrice/src/utils/buildWebSocketUrl.ts
+index 55392a1..6f44641 100644
+--- a/packages/sockatrice/src/utils/buildWebSocketUrl.ts
++++ b/packages/sockatrice/src/utils/buildWebSocketUrl.ts
+@@ -7,7 +7,8 @@ const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+ 
+ // Scheme is chosen by the TARGET host, not the page origin (see header ref).
+ function isLocalTargetHost(host: string): boolean {
+-  const hostname = host.split('/')[0].toLowerCase();
++  // cfg-server-cockatrice: a local host keeps plain ws:// when it carries a port.
++  const hostname = host.split('/')[0].toLowerCase().replace(/:\d+$/, '');
+   return LOCAL_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost');
+ }
+ 
+diff --git a/packages/webatrice/src/utils/HostService.ts b/packages/webatrice/src/utils/HostService.ts
+index aba94c8..ced4349 100644
+--- a/packages/webatrice/src/utils/HostService.ts
++++ b/packages/webatrice/src/utils/HostService.ts
+@@ -1,27 +1,11 @@
+ import { Host } from '@app/types';
++// cfg-server-cockatrice: the one server this build lists is the one serving the page, whose Servatrice
++// WebSocket is at /servatrice on the same origin.
+ export const DefaultHosts: Host[] = [
+   {
+-    name: 'Chickatrice',
+-    host: 'mtg.chickatrice.net',
+-    port: '443',
+-    editable: false,
+-  },
+-  {
+-    name: 'Rooster',
+-    host: 'server.cockatrice.us/servatrice',
+-    port: '4748',
+-    editable: false,
+-  },
+-  {
+-    name: 'Rooster Beta',
+-    host: 'beta.cockatrice.us/servatrice',
+-    port: '4748',
+-    editable: false,
+-  },
+-  {
+-    name: 'Tetrarch',
+-    host: 'mtg.tetrarch.co/servatrice',
+-    port: '443',
++    name: window.location.hostname,
++    host: `${window.location.host}/servatrice`,
++    port: window.location.port || (window.location.protocol === 'https:' ? '443' : '80'),
+     editable: false,
+   },
+ ];

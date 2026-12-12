@@ -2,18 +2,25 @@
 #
 # cfg-server-cockatrice entrypoint.
 #
-# Runs MariaDB and Servatrice in one container and supervises both. On every
-# boot it rewrites Servatrice's accounts from COCKATRICE_SEATS, so the seat
-# list it was started with is the whole list of people who can sign in:
+# Runs MariaDB, Servatrice and nginx (Webatrice's page, port 8080) in one
+# container and supervises all three. On every boot it rewrites Servatrice's
+# accounts from COCKATRICE_SEATS, so the seat list it was started with is the
+# whole list of people who can sign in:
 #   - a listed seat gets its account, with that password and that role;
 #   - an account not listed is deactivated, never deleted, so its decks and
 #     replays come back with it if the seat does.
 # A password changed from inside the client lasts until the next boot.
 #
+# Passwords are stored in Servatrice's legacy salted SHA-512, the one format
+# Webatrice signs in with. The desktop client signs in to such an account by
+# challenge-response and then upgrades it to scrypt; the legacy backup key, made
+# fresh each boot, keeps the old hash sealed beside the new one, so the browser
+# still signs in after the desktop app has.
+#
 # Everything runs as the uid the container was started with; there is no root
-# step. /data must belong to that uid. tini is PID 1; SIGTERM stops Servatrice,
-# then shuts MariaDB down cleanly. When either process exits on its own, the
-# other is stopped and the container exits non-zero, so the restart policy acts.
+# step. /data must belong to that uid. tini is PID 1; SIGTERM stops nginx and
+# Servatrice, then shuts MariaDB down cleanly. When any process exits on its own,
+# the others are stopped and the container exits non-zero, so the restart policy acts.
 #
 # Env:
 #   COCKATRICE_SEATS            REQUIRED. One seat per line: `<name> <role> <password>`.
@@ -38,6 +45,7 @@ SHARE=/usr/local/share/servatrice
 DB_NAME=servatrice
 DB_USER=servatrice
 WS_PORT=4748
+WEB_PORT=8080
 
 SERVER_NAME="${COCKATRICE_SERVER_NAME:-Cockatrice server}"
 TRUSTED_PROXIES="${COCKATRICE_TRUSTED_PROXIES:-}"
@@ -86,19 +94,27 @@ role_bits() {
   esac
 }
 
-# Servatrice's challenge-response verifier: scrypt N=32768 r=8 p=1, a 16-byte
-# salt and a 64-byte key, stored as $scrypt$N$r$p$<base64 salt>$<base64 key>
-# (libcockatrice_utility passwordhasher.cpp, generatePasswordVerifier).
-scrypt_verifier() {
-  local salt_hex salt_b64 key_b64
-  salt_b64="$(openssl rand -base64 16)"
-  salt_hex="$(printf '%s' "$salt_b64" | base64 -d | od -An -v -tx1 | tr -d ' \n')"
-  key_b64="$(openssl kdf -binary -keylen 64 \
-    -kdfopt "pass:$1" -kdfopt "hexsalt:$salt_hex" \
-    -kdfopt n:32768 -kdfopt r:8 -kdfopt p:1 -kdfopt maxmem_bytes:67108864 \
-    SCRYPT | base64 -w0)"
-  [ -n "$key_b64" ] || die "openssl could not derive a scrypt verifier"
-  printf '$scrypt$32768$8$1$%s$%s' "$salt_b64" "$key_b64"
+# 16 characters of [0-9A-Za-z], the salt alphabet Servatrice itself uses.
+legacy_salt() {
+  local salt=""
+  while [ "${#salt}" -lt 16 ]; do
+    salt+="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9')"
+  done
+  printf '%s' "${salt:0:16}"
+}
+
+# Servatrice's legacy password hash: the salt, then base64 of SHA-512 applied
+# 1000 times to salt+password (libcockatrice_utility passwordhasher.cpp,
+# computeHash). MariaDB does the rounds; TO_BASE64 wraps its output, so the
+# newlines go. The password was checked by parse_seats, so it carries no quote.
+legacy_hash() {
+  local salt="$1" password="$2" hash
+  hash="$(sql -N -e "WITH RECURSIVE r (i, v) AS (
+      SELECT 1, UNHEX(SHA2('$salt$password', 512))
+      UNION ALL SELECT i + 1, UNHEX(SHA2(v, 512)) FROM r WHERE i < 1000
+    ) SELECT REPLACE(TO_BASE64(v), CHAR(10), '') FROM r WHERE i = 1000")"
+  [ "${#hash}" -eq 88 ] || die "MariaDB did not derive a password hash"
+  printf '%s%s' "$salt" "$hash"
 }
 
 # ── Filesystem ───────────────────────────────────────────────────────────────
@@ -108,7 +124,7 @@ prepare_filesystem() {
   mkdir -p "$MYSQL_DIR"
   mkdir -p -m 0700 "$RUN_DIR"
   [ -O "$RUN_DIR" ] || die "$RUN_DIR belongs to another uid"
-  mkdir -p -m 0700 "$RUN_DIR/mysqld"
+  mkdir -p -m 0700 "$RUN_DIR/mysqld" "$RUN_DIR/nginx"
 }
 
 # ── Database ─────────────────────────────────────────────────────────────────
@@ -186,14 +202,14 @@ prepare_db_user() {
 }
 
 # Names, roles and passwords were checked by parse_seats, so none of them can
-# carry a quote or a backslash into this SQL; verifiers are base64 and `$`.
+# carry a quote or a backslash into this SQL; hashes are base64.
 write_seats() {
-  local i name bits verifier values=() names=()
+  local i name bits hash values=() names=()
   for i in "${!SEAT_NAMES[@]}"; do
     name="${SEAT_NAMES[$i]}"
     bits="$(role_bits "${SEAT_ROLES[$i]}")"
-    verifier="$(scrypt_verifier "${SEAT_PASSWORDS[$i]}")"
-    values+=("($bits, '$name', '', '$verifier', '', '', '', UTC_TIMESTAMP(), 1, '', '', 'NONE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())")
+    hash="$(legacy_hash "$(legacy_salt)" "${SEAT_PASSWORDS[$i]}")"
+    values+=("($bits, '$name', '', '$hash', '', '', '', UTC_TIMESTAMP(), 1, '', '', 'NONE', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())")
     names+=("'$name'")
   done
   local IFS=,
@@ -205,7 +221,8 @@ write_seats() {
 	VALUES ${values[*]}
 	ON DUPLICATE KEY UPDATE
 	  admin = VALUES(admin), password_sha512 = VALUES(password_sha512), password_legacy_backup = '',
-	  active = 1, force_password_change = 0, passwordLastChangedDate = UTC_TIMESTAMP();
+	  password_legacy_backup_used_at = NULL, active = 1, force_password_change = 0,
+	  passwordLastChangedDate = UTC_TIMESTAMP();
 	UPDATE cockatrice_users SET active = 0, admin = 0 WHERE name NOT IN (${names[*]});
 	COMMIT;
 	SQL
@@ -292,6 +309,8 @@ write_ini() {
 	roomlist\\1\\game_types\\1\\name="Casual"
 
 	[security]
+	authentication_strictness=mixed
+	legacy_backup_key=$LEGACY_BACKUP_KEY
 	enable_max_user_limit=true
 	max_users_total=$MAX_USERS
 	max_users_websocket=$MAX_USERS
@@ -302,11 +321,16 @@ write_ini() {
 }
 
 # ── Supervision ──────────────────────────────────────────────────────────────
+NGINX_PID=""
 SERVATRICE_PID=""
 MARIADB_PID=""
 
 shutdown() {
   log "stopping"
+  if [ -n "$NGINX_PID" ] && kill -0 "$NGINX_PID" 2>/dev/null; then
+    kill -QUIT "$NGINX_PID" 2>/dev/null || true
+    wait "$NGINX_PID" 2>/dev/null || true
+  fi
   if [ -n "$SERVATRICE_PID" ] && kill -0 "$SERVATRICE_PID" 2>/dev/null; then
     kill -TERM "$SERVATRICE_PID" 2>/dev/null || true
     wait "$SERVATRICE_PID" 2>/dev/null || true
@@ -334,6 +358,9 @@ main() {
 
   local trusted
   trusted="$(resolve_trusted)"
+  # Seals each upgraded account's legacy hash. A boot rewrites every account in
+  # the legacy format and clears its backup, so no backup outlives its key.
+  LEGACY_BACKUP_KEY="$(openssl rand -hex 32)"
   write_ini "$trusted"
   log "trusted proxies: $trusted"
 
@@ -341,8 +368,14 @@ main() {
   servatrice --config "$INI" --log-to-console &
   SERVATRICE_PID=$!
 
+  log "starting nginx: Webatrice and /servatrice on port $WEB_PORT"
+  # -e: nginx opens its compiled-in error log before it reads the config, and that
+  # default file is not this uid's to write.
+  nginx -e /dev/stderr -g 'daemon off;' &
+  NGINX_PID=$!
+
   local rc=0
-  wait -n "$SERVATRICE_PID" "$MARIADB_PID" || rc=$?
+  wait -n "$SERVATRICE_PID" "$MARIADB_PID" "$NGINX_PID" || rc=$?
   log "a managed process exited (status $rc)"
   trap - TERM INT
   shutdown

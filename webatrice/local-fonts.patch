@@ -1,0 +1,36 @@
+diff --git a/packages/webatrice/src/features/login/Login.css b/packages/webatrice/src/features/login/Login.css
+index 1396c6a..7fee32c 100644
+--- a/packages/webatrice/src/features/login/Login.css
++++ b/packages/webatrice/src/features/login/Login.css
+@@ -1,4 +1,7 @@
+-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&display=swap');
++/* cfg-server-cockatrice: served with the page (@fontsource, OFL-1.1). */
++@import '@fontsource/nunito/400.css';
++@import '@fontsource/nunito/600.css';
++@import '@fontsource/nunito/700.css';
+ 
+ /* Scoped casual-font override for a handful of texts on the login
+    page: the "Not registered yet?" prompt, the two description
+diff --git a/packages/webatrice/src/index.css b/packages/webatrice/src/index.css
+index f2fe954..a801feb 100644
+--- a/packages/webatrice/src/index.css
++++ b/packages/webatrice/src/index.css
+@@ -1,4 +1,17 @@
+-@import url('https://fonts.googleapis.com/css2?family=Teko&family=Open+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,300;1,400;1,500;1,600;1,700;1,800&display=swap');
++/* cfg-server-cockatrice: the fonts are served with the page (@fontsource, OFL-1.1), not fetched from Google. */
++@import '@fontsource/teko/400.css';
++@import '@fontsource/open-sans/300.css';
++@import '@fontsource/open-sans/400.css';
++@import '@fontsource/open-sans/500.css';
++@import '@fontsource/open-sans/600.css';
++@import '@fontsource/open-sans/700.css';
++@import '@fontsource/open-sans/800.css';
++@import '@fontsource/open-sans/300-italic.css';
++@import '@fontsource/open-sans/400-italic.css';
++@import '@fontsource/open-sans/500-italic.css';
++@import '@fontsource/open-sans/600-italic.css';
++@import '@fontsource/open-sans/700-italic.css';
++@import '@fontsource/open-sans/800-italic.css';
+ 
+ @import './styles/colors.css';
+ @import './styles/tokens.css';
