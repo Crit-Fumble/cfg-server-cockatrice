@@ -33,6 +33,9 @@
 #                               X-Forwarded-For names the real client, resolved once at boot.
 #                               Empty: only loopback is trusted, and a client is its socket's peer.
 #   COCKATRICE_MAX_USERS        users online at once. Default 50.
+#   COCKATRICE_FRAME_ANCESTORS  who may show the page in a frame: the CSP frame-ancestors sources,
+#                               space-separated, each 'self' or an https origin whose host may
+#                               start with *. (a site that frames the page). Default 'self'.
 
 set -euo pipefail
 
@@ -50,6 +53,8 @@ WEB_PORT=8080
 SERVER_NAME="${COCKATRICE_SERVER_NAME:-Cockatrice server}"
 TRUSTED_PROXIES="${COCKATRICE_TRUSTED_PROXIES:-}"
 MAX_USERS="${COCKATRICE_MAX_USERS:-50}"
+SELF_ONLY="'self'"
+FRAME_ANCESTORS="${COCKATRICE_FRAME_ANCESTORS:-$SELF_ONLY}"
 
 log() { echo "[cfg-server-cockatrice] $*"; }
 die() { echo "[cfg-server-cockatrice] FATAL: $*" >&2; exit 1; }
@@ -84,6 +89,29 @@ parse_seats() {
   done <<<"$COCKATRICE_SEATS"
   [ "${#SEAT_NAMES[@]}" -gt 0 ] || die "COCKATRICE_SEATS lists no seats"
   [[ "$MAX_USERS" =~ ^[1-9][0-9]{0,3}$ ]] || die "COCKATRICE_MAX_USERS must be a number from 1 to 9999"
+}
+
+# Each source is checked whole, so nothing but sources can reach the policy nginx sends: no quote,
+# semicolon, dollar sign or space inside one, hence no second directive and no nginx syntax.
+FRAME_SOURCE_RE="^('self'|https://(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?)$"
+
+# `read -a` splits on whitespace without globbing, so a *. host stays as written.
+FRAME_SOURCES=()
+
+check_frame_ancestors() {
+  local source
+  read -r -a FRAME_SOURCES <<<"$FRAME_ANCESTORS"
+  for source in "${FRAME_SOURCES[@]}"; do
+    [[ "$source" =~ $FRAME_SOURCE_RE ]] ||
+      die "COCKATRICE_FRAME_ANCESTORS source '$source' is not 'self' or an https origin (a host may start with *.)"
+  done
+  [ "${#FRAME_SOURCES[@]}" -ge 1 ] && [ "${#FRAME_SOURCES[@]}" -le 8 ] ||
+    die "COCKATRICE_FRAME_ANCESTORS must name 1 to 8 sources"
+}
+
+# The page's frame-ancestors, read by nginx.conf's include.
+write_frame_ancestors() {
+  printf 'set $frame_ancestors "%s";\n' "${FRAME_SOURCES[*]}" >"$RUN_DIR/nginx/frame-ancestors.conf"
 }
 
 role_bits() {
@@ -349,7 +377,9 @@ on_term() {
 
 main() {
   parse_seats
+  check_frame_ancestors
   prepare_filesystem
+  write_frame_ancestors
   trap on_term TERM INT
   start_mariadb
   prepare_schema

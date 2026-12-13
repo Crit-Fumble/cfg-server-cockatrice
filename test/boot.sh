@@ -9,6 +9,8 @@
 #   - every seat, whatever its role, enters the room where games are made;
 #   - port 8080 serves Webatrice's page with its own fonts and no other server listed,
 #     and the WebSocket at /servatrice on that same origin;
+#   - only the page's own origin may frame it, unless COCKATRICE_FRAME_ANCESTORS names
+#     others, and a value that is not a list of sources ends the container;
 #   - a reboot with a changed seat list changes a password and deactivates a
 #     dropped seat;
 #   - `docker stop` shuts MariaDB down cleanly and the container exits 0.
@@ -51,13 +53,24 @@ for seats in '' 'ab admin password1' 'alice owner password1' 'alice admin short'
   grep -q 'FATAL' "$WORK/bad.log" || { cat "$WORK/bad.log"; fail "no FATAL line for seats '$seats'"; }
 done
 
+echo "== a frame-ancestors value that is not a list of sources is refused"
+for ancestors in "https://a.example; script-src *" 'http://a.example' "'none'" 'https://a.example"'; do
+  rc=0
+  docker run --rm -e 'COCKATRICE_SEATS=alice admin pass1234' -e "COCKATRICE_FRAME_ANCESTORS=$ancestors" "$IMAGE" \
+    >"$WORK/bad.log" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$WORK/bad.log"; fail "expected exit 1 for frame-ancestors '$ancestors', got $rc"; }
+  grep -q 'FATAL: COCKATRICE_FRAME_ANCESTORS' "$WORK/bad.log" || { cat "$WORK/bad.log"; fail "no FATAL line for '$ancestors'"; }
+done
+
 mkdir -p "$WORK/data"
 chmod 0777 "$WORK/data"
 
+# `boot <seats> [frame-ancestors]`
 boot() {
   docker rm -f "$RUN" >/dev/null 2>&1 || true
   docker run -d --name "$RUN" --user 9000:9000 -v "$WORK/data:/data" \
-    -e COCKATRICE_SERVER_NAME="boot test" -e "COCKATRICE_SEATS=$1" "$IMAGE" >/dev/null
+    -e COCKATRICE_SERVER_NAME="boot test" -e "COCKATRICE_SEATS=$1" \
+    ${2:+-e "COCKATRICE_FRAME_ANCESTORS=$2"} "$IMAGE" >/dev/null
   local i
   for i in $(seq 1 60); do
     case "$(docker inspect "$RUN" --format '{{.State.Health.Status}}')" in
@@ -86,9 +99,9 @@ logins() {
     ' sh "$@" || fail "a sign-in did not get the expected answer"
 }
 
-# The page on 8080, read from inside the server's network namespace.
+# The page on 8080, read from inside the server's network namespace. `page [frame-ancestors]`
 page() {
-  docker run --rm --network "container:$RUN" -v "$PWD:/repo:ro" "$NODE_IMAGE" node /repo/test/page.mjs http://127.0.0.1:8080 ||
+  docker run --rm --network "container:$RUN" -v "$PWD:/repo:ro" "$NODE_IMAGE" node /repo/test/page.mjs http://127.0.0.1:8080 "$@" ||
     fail "the page on port 8080 is not Webatrice as this image builds it"
 }
 
@@ -121,8 +134,9 @@ docker stop "$RUN" >/dev/null
 [ "$(docker inspect "$RUN" --format '{{.State.ExitCode}}')" = 0 ] || { docker logs "$RUN" 2>&1 | tail -20; fail "nonzero exit on stop"; }
 docker logs "$RUN" 2>&1 | grep -q 'mariadbd: Shutdown complete' || fail "MariaDB did not shut down cleanly"
 
-echo "== reboot: a new password, a dropped seat, an upgraded account back in the browser's format"
-boot $'host admin host-password-2\nmod.two moderator mod-password-1'
+echo "== reboot: a new password, a dropped seat, an upgraded account back in the browser's format, a site that may frame it"
+boot $'host admin host-password-2\nmod.two moderator mod-password-1' "'self' https://*.example.com"
+page "'self' https://*.example.com"
 logins \
   "host host-password-2 RespOk" \
   "host host-password-1 RespWrongPassword" \

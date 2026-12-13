@@ -37,6 +37,7 @@ set `COCKATRICE_TRUSTED_PROXIES`.
 | `COCKATRICE_SERVER_NAME` | `Cockatrice server` | the name the client shows |
 | `COCKATRICE_TRUSTED_PROXIES` | _(empty)_ | comma-separated hostnames or addresses of reverse proxies whose `X-Forwarded-For` names the real client, resolved once at boot |
 | `COCKATRICE_MAX_USERS` | `50` | users online at once |
+| `COCKATRICE_FRAME_ANCESTORS` | `'self'` | who may show the page in a frame: space-separated CSP `frame-ancestors` sources, each `'self'` or an `https://` origin whose host may start with `*.`. Anything else stops the container at boot. |
 
 **Seats are rewritten on every boot.** A listed seat gets its account with that password and role; an account
 whose seat is gone is deactivated, never deleted, so its decks and replays return if the seat does. A password

@@ -2,11 +2,14 @@
 // the client itself, listing only its own server, with its fonts served beside it, no analytics
 // measurement id, the policy that limits it to this origin and Scryfall, and the licenses.
 //
-//   node test/page.mjs http://127.0.0.1:8080
+//   node test/page.mjs http://127.0.0.1:8080 ["<frame-ancestors sources>"]
+//
+// The second argument is the frame-ancestors the server was started with (COCKATRICE_FRAME_ANCESTORS);
+// absent, the default 'self'.
 //
 // Exits 0 when every check holds, 1 at the first that does not. Needs Node 22 (global fetch).
 
-const [origin] = process.argv.slice(2)
+const [origin, ancestors = "'self'"] = process.argv.slice(2)
 if (!origin) {
   console.error('usage: node test/page.mjs <origin>')
   process.exit(2)
@@ -29,7 +32,7 @@ const index = await get('/')
 check(index.status === 200 && index.type.startsWith('text/html'), `/ answers the page (${index.status} ${index.type})`)
 check(index.body.includes('<div id="root">'), 'the page is the app shell')
 check(/connect-src 'self' https:\/\/api\.scryfall\.com;/.test(index.csp), 'the page may connect to its own origin and Scryfall only')
-check(index.csp.includes("frame-ancestors 'self'"), 'no other site may frame the page')
+check(index.csp.includes(`frame-ancestors ${ancestors};`), `only ${ancestors} may frame the page`)
 
 const route = await get('/server')
 check(route.status === 200 && route.body === index.body, 'an app route draws from the same page')
